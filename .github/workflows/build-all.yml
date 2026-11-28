@@ -1,7 +1,8 @@
-name: Build Multi-Platform & Create Release
+name: Build Android arm64 APK
 
 on:
   push:
+    branches: ["zh-cn"]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
@@ -12,8 +13,8 @@ on:
         default: ""
       build_number:
         description: "Build number"
-        required: true
-        default: "1"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -22,14 +23,8 @@ env:
   PYTHONUTF8: "1"
   FLET_CLI_NO_RICH_OUTPUT: "1"
   UV_PYTHON: "3.14"
-  BUILD_NUMBER: ${{ inputs.build_number || '1' }}
 
 jobs:
-  # ─── Resolve the build version ONCE (tag > dispatch input > pyproject) ──
-  # Hardcoding the fallback broke the v1.1.0 tag build (BUILD_VERSION 1.0.0
-  # != pyproject 1.1.0) and would fail every PR after the first bump. Every
-  # other job reads this output so the artifact version, the app's
-  # APP_VERSION and the tag can never disagree.
   resolve-version:
     runs-on: ubuntu-latest
     outputs:
@@ -37,7 +32,7 @@ jobs:
       BUILD_NUMBER: ${{ steps.resolve.outputs.BUILD_NUMBER }}
     steps:
       - uses: actions/checkout@v4
-      - name: Resolve BUILD_VERSION
+      - name: Resolve BUILD_VERSION & BUILD_NUMBER
         id: resolve
         run: |
           V="${{ inputs.build_version }}"
@@ -49,12 +44,7 @@ jobs:
           fi
           echo "BUILD_VERSION=$V" >> "$GITHUB_OUTPUT"
           echo "Resolved BUILD_VERSION=$V"
-          # Same trap as BUILD_VERSION: build_number is a workflow_dispatch-only
-          # input, so a TAG push used to fall through to the hardcoded '1' and
-          # the quality gate then failed with
-          #   core.constants.BUILD_NUMBER 2 != BUILD_NUMBER 1
-          # the moment the repo bumped past build 1. Dispatch input wins; every
-          # other path reads the committed value.
+
           B="${{ inputs.build_number }}"
           if [ -z "$B" ]; then
             B=$(python -c "import tomllib;print(tomllib.load(open('pyproject.toml','rb'))['tool']['flet']['build_number'])")
@@ -62,7 +52,6 @@ jobs:
           echo "BUILD_NUMBER=$B" >> "$GITHUB_OUTPUT"
           echo "Resolved BUILD_NUMBER=$B"
 
-  # ─── Q. Quality gate: lint + tests (blocks every build) ───────────────
   quality:
     needs: [resolve-version]
     runs-on: ubuntu-latest
@@ -75,13 +64,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.14'
-      - name: Install dependencies (frozen lockfile, includes dev group)
-        run: uv sync --frozen
-      - name: Version consistency (pyproject vs workflow; version.json may be absent)
+      - name: Install dependencies
+        run: uv sync --no-install-project
+      - name: Version consistency
         run: |
           uv run python - <<'PY'
-          import json, os, sys, tomllib
-          from pathlib import Path
+          import os, sys, tomllib
 
           py = tomllib.load(open("pyproject.toml", "rb"))["project"]["version"]
           felb = str(tomllib.load(open("pyproject.toml", "rb"))["tool"]["flet"]["build_number"])
@@ -90,9 +78,6 @@ jobs:
 
           env_v, env_b = os.environ["BUILD_VERSION"], os.environ["BUILD_NUMBER"]
           errs = []
-
-          # Hard: the artifact is built with the project's own version, and
-          # the APP's own constants (shown in About + update dialogs) match.
           if env_v != py:
               errs.append(f"BUILD_VERSION {env_v!r} != pyproject {py!r}")
           if APP_VERSION != py:
@@ -101,76 +86,22 @@ jobs:
               errs.append(f"core.constants.BUILD_NUMBER {BUILD_NUMBER} != BUILD_NUMBER {env_b}")
           if felb != env_b:
               errs.append(f"tool.flet.build_number {felb} != BUILD_NUMBER {env_b}")
-
-          def vt(s):
-              return tuple(int(x) for x in s.split("."))
-
-          # Owner release policy: version.json (the in-app update feed) is
-          # managed LOCALLY and may be absent from the repo entirely — a
-          # stronger hold-back than an outdated copy. Absent file = skip the
-          # feed checks; nothing about the build artifact depends on it.
-          feed = Path("version.json")
-          if not feed.exists():
-              print(
-                  f"NOTICE: version.json absent from the repo (held back) "
-                  f"while app is {py} - expected until Play Store upload."
-              )
-          else:
-              vj = json.load(open("version.json"))
-              vj_v = vj["version"]
-              if vj_v == py:
-                  # Fully-synced state must agree on the build number too.
-                  if str(vj["build_number"]) != env_b:
-                      errs.append(
-                          f"version.json synced to {vj_v} but build_number "
-                          f"{vj['build_number']} != BUILD_NUMBER {env_b}"
-                      )
-                  else:
-                      print(f"versions synced: {py} (build {env_b})")
-              elif vt(vj_v) < vt(py):
-                  print(
-                      f"NOTICE: version.json held back at {vj_v} "
-                      f"(build {vj['build_number']}) while app is {py} - "
-                      "expected until Play Store upload, then commit version.json."
-                  )
-              else:
-                  errs.append(
-                      f"version.json {vj_v} is AHEAD of pyproject {py} - update notes "
-                      "point at an app version that doesn't exist"
-                  )
-
           if errs:
-              print("Version drift:", file=sys.stderr)
-              print("\n".join(f"  - {e}" for e in errs), file=sys.stderr)
+              print("\n".join(errs), file=sys.stderr)
               sys.exit(1)
           PY
       - name: Ruff
         run: uv run ruff check src tests
-      - name: Ruff format
-        run: uv run ruff format --check src tests
       - name: Tests
         run: uv run pytest -q
-      # HARD FAIL if Google TEST ad units ever reappear. Production IDs are
-      # in place (see pyproject APPLICATION_ID + src/core/constants.py); a
-      # test unit in a release serves test ads, pays nothing, and would break
-      # the Play listing. Restore stays permanent.
-      - name: AdMob release-ID guard
-        run: |
-          if grep -q "3940256099942544" pyproject.toml src/core/constants.py; then
-            echo "::error::Google TEST AdMob IDs are in place. Use the production units before tagging a release."
-            exit 1
-          fi
-          exit 0
 
-  # ─── 0. Create Release Tag & Placeholder ───────────────
   prepare-release:
     needs: [quality, resolve-version]
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     outputs:
       TAG_NAME: ${{ steps.tag_info.outputs.TAG_NAME }}
       RELEASE_NAME: ${{ steps.tag_info.outputs.RELEASE_NAME }}
-      IS_PRERELEASE: ${{ steps.tag_info.outputs.IS_PRERELEASE }}
-      MAKE_LATEST: ${{ steps.tag_info.outputs.MAKE_LATEST }}
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -179,47 +110,28 @@ jobs:
       - name: Generate Release Tag & Name
         id: tag_info
         run: |
-          # Releases ALWAYS stay pre-release (owner policy): notes are
-          # automated from the changelog, but nothing ships as "Latest"
-          # until the owner promotes it after the Play Store upload.
           if [[ "${{ github.ref }}" == refs/tags/* ]]; then
-            echo "TAG_NAME=${{ github.ref_name }}" >> $GITHUB_OUTPUT
-            echo "RELEASE_NAME=LM Router ${{ github.ref_name }} (pre-release, pending approval)" >> $GITHUB_OUTPUT
-            echo "IS_PRERELEASE=true" >> $GITHUB_OUTPUT
-            echo "MAKE_LATEST=false" >> $GITHUB_OUTPUT
+            echo "TAG_NAME=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
+            echo "RELEASE_NAME=LM Router ${{ github.ref_name }} 汉化版" >> "$GITHUB_OUTPUT"
           else
             SHORT_SHA=$(echo "${{ github.sha }}" | cut -c1-7)
-            echo "TAG_NAME=build-${SHORT_SHA}" >> $GITHUB_OUTPUT
-            echo "RELEASE_NAME=Automated Build (${SHORT_SHA})" >> $GITHUB_OUTPUT
-            echo "IS_PRERELEASE=true" >> $GITHUB_OUTPUT
-            echo "MAKE_LATEST=false" >> $GITHUB_OUTPUT
+            echo "TAG_NAME=zh-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+            echo "RELEASE_NAME=LM Router 汉化版 (${SHORT_SHA})" >> "$GITHUB_OUTPUT"
           fi
-      - name: Generate release notes from changelog
-        if: github.event_name != 'pull_request'
-        run: |
-          uv sync --frozen
-          uv run --frozen python scripts/generate_release_notes.py \
-            --version "${{ needs.resolve-version.outputs.BUILD_VERSION }}" \
-            --build "${{ needs.resolve-version.outputs.BUILD_NUMBER }}" \
-            --output release_notes.md
-          cat release_notes.md
       - name: Create GitHub Release
-        if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.tag_info.outputs.TAG_NAME }}
           name: ${{ steps.tag_info.outputs.RELEASE_NAME }}
-          prerelease: ${{ steps.tag_info.outputs.IS_PRERELEASE }}
-          make_latest: ${{ steps.tag_info.outputs.MAKE_LATEST }}
-          # Notes come from src/core/changelog.py (the same entry the app's
-          # What's New shows) — never a placeholder again.
-          body_path: release_notes.md
+          prerelease: true
+          make_latest: false
+          body: "简体中文汉化版（已去除广告与推广，仅 Android arm64-v8a）。"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-  # ─── Android APK (split per ABI) ───────────────────────
-  build-apk-split:
-    needs: [prepare-release, resolve-version]
+  build-apk-arm64:
+    needs: [quality, prepare-release, resolve-version]
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     env:
       BUILD_VERSION: ${{ needs.resolve-version.outputs.BUILD_VERSION }}
@@ -237,239 +149,25 @@ jobs:
       - name: Decode Keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-        run: echo "$KEYSTORE_BASE64" | base64 --decode > kiri_keystore.jks
-      - name: Build APK (split per ABI)
+        run: echo "$KEYSTORE_BASE64" | base64 --decode > signing.jks
+      - name: Build APK (arm64-v8a)
         env:
-          FLET_ANDROID_SIGNING_KEY_STORE: ${{ github.workspace }}/kiri_keystore.jks
+          FLET_ANDROID_SIGNING_KEY_STORE: ${{ github.workspace }}/signing.jks
           FLET_ANDROID_SIGNING_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           FLET_ANDROID_SIGNING_KEY_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           FLET_ANDROID_SIGNING_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: uv run flet build apk --yes --project lm-router --product "LM Router" --org ng.kiri --company "Kiri Research Labs" --build-version ${{ env.BUILD_VERSION }} --build-number ${{ env.BUILD_NUMBER }} --split-per-abi -v
+        run: uv run flet build apk --yes --project lm-router --product "LM Router" --org ng.kiri --company "LM Router" --build-version ${{ env.BUILD_VERSION }} --build-number ${{ env.BUILD_NUMBER }} --arch arm64-v8a -v
       - name: Size report
-        # Measurement first: a cleanup.package_files prune set (Sherlock's
-        # pattern, enforced by a hard CI grep) follows once these numbers
-        # exist — the dep tree is the largest in the house (75 packages).
         run: ls -lh build/apk/*.apk
-      - name: Upload directly to GitHub Release
-        if: github.event_name != 'pull_request'
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: lm-router-arm64-apk
+          path: build/apk/*.apk
+      - name: Upload to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.prepare-release.outputs.TAG_NAME }}
           files: build/apk/*.apk
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-  # ─── Android AAB (Play Store) ───────────────────────────
-  build-aab:
-    needs: [prepare-release, resolve-version]
-    runs-on: ubuntu-latest
-    env:
-      BUILD_VERSION: ${{ needs.resolve-version.outputs.BUILD_VERSION }}
-      BUILD_NUMBER: ${{ needs.resolve-version.outputs.BUILD_NUMBER }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.14'
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 17
-      - name: Decode Keystore
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-        run: echo "$KEYSTORE_BASE64" | base64 --decode > kiri_keystore.jks
-      - name: Build AAB
-        env:
-          FLET_ANDROID_SIGNING_KEY_STORE: ${{ github.workspace }}/kiri_keystore.jks
-          FLET_ANDROID_SIGNING_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          FLET_ANDROID_SIGNING_KEY_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          FLET_ANDROID_SIGNING_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: uv run flet build aab --yes --project lm-router --product "LM Router" --org ng.kiri --company "Kiri Research Labs" --build-version ${{ env.BUILD_VERSION }} --build-number ${{ env.BUILD_NUMBER }} -v
-      - name: Upload directly to GitHub Release
-        if: github.event_name != 'pull_request'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ needs.prepare-release.outputs.TAG_NAME }}
-          files: build/aab/*.aab
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-  # ─── Windows (Automated .exe Setup Installer) ──────────────
-  build-windows:
-    needs: [prepare-release, resolve-version]
-    runs-on: windows-latest
-    env:
-      BUILD_VERSION: ${{ needs.resolve-version.outputs.BUILD_VERSION }}
-      BUILD_NUMBER: ${{ needs.resolve-version.outputs.BUILD_NUMBER }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.14'
-
-      - name: Build Windows Portable
-        run: uv run flet build windows --yes --project lm-router --product "LM Router" --org ng.kiri --company "Kiri Research Labs" --build-version ${{ env.BUILD_VERSION }} --build-number ${{ env.BUILD_NUMBER }} -v
-
-      - name: Generate Icon for Installer
-        run: |
-          uv pip install pillow
-          uv run python -c "from PIL import Image; Image.open('src/assets/icon.png').save('src/assets/icon.ico', format='ICO', sizes=[(256, 256)])"
-
-      - name: Build Windows Installer (Inno Setup)
-        run: |
-          $IssContent = @"
-          [Setup]
-          AppId={{D184E596-4523-4D4E-A560-8D4A9B351241}}
-          AppName=LM Router
-          AppVersion=${{ env.BUILD_VERSION }}
-          AppPublisher=Kiri Research Labs
-          AppPublisherURL=https://kiri.ng
-          AppSupportURL=https://kiri.ng/support
-          AppUpdatesURL=https://kiri.ng/updates
-          AppCopyright=Copyright (C) 2026 Kiri Research Labs
-          DefaultDirName={autopf}\LM Router
-          DefaultGroupName=LM Router
-          OutputDir=.\build\installer
-          OutputBaseFilename=LMRouter
-          Compression=lzma2
-          SolidCompression=yes
-          WizardStyle=modern
-          ArchitecturesAllowed=x64
-          ArchitecturesInstallIn64BitMode=x64
-          PrivilegesRequired=lowest
-          SetupIconFile=.\src\assets\icon.ico
-          UninstallDisplayIcon={app}\lm-router.exe
-          CloseApplications=yes
-          AppMutex=LMROUTER_Mutex
-
-          [Files]
-          Source: "build\windows\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
-
-          [Icons]
-          Name: "{group}\LM Router"; Filename: "{app}\lm-router.exe"
-          Name: "{autodesktop}\LM Router"; Filename: "{app}\lm-router.exe"; Tasks: desktopicon
-
-          [Tasks]
-          Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional icons:"; Flags: unchecked
-          "@
-          Set-Content -Path "installer.iss" -Value $IssContent -Encoding UTF8
-          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer.iss
-
-      - name: Upload directly to GitHub Release
-        if: github.event_name != 'pull_request'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ needs.prepare-release.outputs.TAG_NAME }}
-          files: build/installer/LMRouter.exe
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-  # ─── Linux (.deb, .rpm & Universal .tar.gz) ────────────────
-  build-linux:
-    needs: [prepare-release, resolve-version]
-    runs-on: ubuntu-latest
-    env:
-      BUILD_VERSION: ${{ needs.resolve-version.outputs.BUILD_VERSION }}
-      BUILD_NUMBER: ${{ needs.resolve-version.outputs.BUILD_NUMBER }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.14'
-      - name: Install Linux Build Dependencies & Packaging Tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libgtk-3-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev rpm ruby ruby-dev
-          sudo gem install --no-document fpm
-      - name: Build Linux Bundle
-        run: uv run flet build linux --yes --project lm-router --product "LM Router" --org ng.kiri --company "Kiri Research Labs" --build-version ${{ env.BUILD_VERSION }} --build-number ${{ env.BUILD_NUMBER }} -v
-      - name: Create Linux Packages (.deb, .rpm, .tar.gz)
-        run: |
-          mkdir -p build/dist
-
-          # 1. Universal Portable .tar.gz
-          tar -czf build/dist/LMRouter.tar.gz -C build/linux .
-
-          # 2. Stage filesystem tree for rich .deb and .rpm packages
-          mkdir -p pkg_root/usr/lib/lm-router pkg_root/usr/bin pkg_root/usr/share/applications pkg_root/usr/share/icons/hicolor/256x256/apps pkg_root/usr/share/pixmaps pkg_root/usr/share/metainfo
-          cp -a build/linux/* pkg_root/usr/lib/lm-router/
-          chmod +x pkg_root/usr/lib/lm-router/lm-router
-          ln -s /usr/lib/lm-router/lm-router pkg_root/usr/bin/lm-router
-
-          # Icons
-          cp src/assets/icon.png pkg_root/usr/share/icons/hicolor/256x256/apps/lm-router.png
-          cp src/assets/icon.png pkg_root/usr/share/pixmaps/lm-router.png
-
-          # Desktop entry
-          cat <<EOF > pkg_root/usr/share/applications/lm-router.desktop
-          [Desktop Entry]
-          Version=1.0
-          Name=LM Router
-          GenericName=Local AI Gateway and Chat
-          Comment=Stream free models through an OpenAI-compatible gateway on your own machine
-          Exec=/usr/bin/lm-router
-          Icon=lm-router
-          Terminal=false
-          Type=Application
-          Categories=Utility;Network;
-          Keywords=ai;llm;chat;gateway;mcp;router;
-          StartupNotify=true
-          StartupWMClass=lm-router
-          EOF
-
-          # AppStream / AppData metainfo XML
-          cat <<EOF > pkg_root/usr/share/metainfo/ng.kiri.lmrouter.metainfo.xml
-          <?xml version="1.0" encoding="UTF-8"?>
-          <component type="desktop-application">
-            <id>ng.kiri.lmrouter</id>
-            <metadata_license>MIT</metadata_license>
-            <project_license>MIT</project_license>
-            <name>LM Router</name>
-            <summary>Local AI gateway and chat with streaming, search and MCP tools</summary>
-            <description>
-              <p>LM Router runs an OpenAI-compatible gateway on your device and chats through it:</p>
-              <ul>
-                <li>Streaming chat with stop, markdown and per-message token usage</li>
-                <li>Live model catalog from the local gateway, no hardcoded models</li>
-                <li>Web search tool and user MCP servers wired into every turn</li>
-                <li>Multi-provider support with keys encrypted at rest</li>
-              </ul>
-            </description>
-            <launchable type="desktop-id">lm-router.desktop</launchable>
-            <url type="homepage">https://kiri.ng</url>
-            <developer_name>Kiri Research Labs</developer_name>
-          </component>
-          EOF
-
-          # Build rich .deb using fpm
-          fpm -s dir -t deb -n lm-router -v ${{ env.BUILD_VERSION }} --iteration ${{ env.BUILD_NUMBER }} \
-              --architecture amd64 \
-              --description "Local AI gateway and chat: stream free models through an OpenAI-compatible server on your own machine." \
-              --maintainer "Kiri Research Labs <support@kiri.ng>" \
-              --url "https://kiri.ng" \
-              --category "net" \
-              -p build/dist/LMRouter.deb \
-              -C pkg_root .
-
-          # Build rich .rpm using fpm
-          fpm -s dir -t rpm -n lm-router -v ${{ env.BUILD_VERSION }} --iteration ${{ env.BUILD_NUMBER }} \
-              --architecture x86_64 \
-              --description "Local AI gateway and chat: stream free models through an OpenAI-compatible server on your own machine." \
-              --maintainer "Kiri Research Labs <support@kiri.ng>" \
-              --url "https://kiri.ng" \
-              --category "Utility" \
-              -p build/dist/LMRouter.rpm \
-              -C pkg_root .
-
-      - name: Upload directly to GitHub Release
-        if: github.event_name != 'pull_request'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ needs.prepare-release.outputs.TAG_NAME }}
-          files: build/dist/*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

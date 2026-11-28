@@ -12,7 +12,6 @@ from typing import Any
 import flet as ft
 
 from app_shell import AppShell
-from components.about_dialog import build_about_dialog
 from components.connectivity_monitor import recheck_connectivity, start_connectivity_monitor
 from components.log_terminal import build_log_terminal
 from components.update_dialog import build_update_dialog
@@ -24,7 +23,6 @@ from core.notify import show_snack
 from core.settings import AppSettings, ValidationError, pop_load_warnings
 from core.state import state
 from services import model_bench
-from services.ad_service import AdService
 from services.async_runner import AsyncRunner
 from services.engine import EngineService
 from services.http import HttpService
@@ -49,7 +47,6 @@ class AppController:
         self.methods = ControllerMethods()
         self._url_launcher: object | None = None
         self._clipboard: ft.Clipboard | None = None
-        self.ads: AdService | None = None
         self._async = AsyncRunner()
         self._ui_loop: asyncio.AbstractEventLoop | None = None
         # 2Hz log-render budget (Sherlock's flusher pattern): log records
@@ -187,10 +184,6 @@ class AppController:
             LOG.info("connectivity service unavailable: %s", exc)
         page.run_task(start_connectivity_monitor, page)
 
-        # ads: UMP consent then preload (gates live inside AdService)
-        self.ads = AdService(page)
-        page.run_task(self._boot_ads)
-
         # controllers wired for this step
         m = self.methods
         m.set_tab = self._set_tab
@@ -215,8 +208,6 @@ class AppController:
         m.dismiss_notice = self._dismiss_notice
         m.check_update = lambda: self.page.run_task(self._check_update)
         m.open_update_dialog = self._open_update_dialog
-        m.open_about = self._open_about
-        m.open_ad_privacy_options = self._open_ad_privacy_options
         m.open_log_terminal = self._open_log_terminal
         m.dismiss_update = self._dismiss_update
 
@@ -432,15 +423,13 @@ class AppController:
         """Ask before quitting — quitting ends the gateway and the share."""
         dialog = ft.AlertDialog(
             modal=True,
-            title=ft.Text("Quit LM Router?"),
+            title=ft.Text("退出 LM Router？"),
             content=ft.Text(
-                "This stops your local gateway and disconnects anything "
-                "talking to it, including the shared URL. Keys and "
-                "settings stay on this device.",
+                "退出将停止本地网关并断开所有连接（包括公网共享地址）。密钥和设置仍保留在本机。",
             ),
             actions=[
-                ft.TextButton("Cancel", on_click=lambda _: self.page.pop_dialog()),
-                ft.TextButton("Quit", on_click=lambda _: self._quit_confirmed()),
+                ft.TextButton("取消", on_click=lambda _: self.page.pop_dialog()),
+                ft.TextButton("退出", on_click=lambda _: self._quit_confirmed()),
             ],
             actions_alignment=ft.MainAxisAlignment.END,
         )
@@ -473,11 +462,6 @@ class AppController:
 
         self._in_flet_ctx(_mark_starting)()
         try:
-            if manual:
-                # Sherlock shows an interstitial on a user-initiated action
-                # (a search), never on automatic work. Starting the gateway by
-                # hand is exactly that kind of action; boot autostart is not.
-                self._show_interstitial()
             status, _port = self.services.engine.start()
             if status == "started" and manual:
                 LOG.info("gateway started by user request")
@@ -491,7 +475,7 @@ class AppController:
                 self.page.run_task(self._notify.start, port)
         except Exception as exc:
             LOG.error("gateway start failed: %s", exc)
-            self._notify_error(f"Gateway failed to start: {str(exc)[:200]}")
+            self._notify_error(f"网关启动失败：{str(exc)[:200]}")
         finally:
             self._in_flet_ctx(_mark_done)()
 
@@ -503,15 +487,6 @@ class AppController:
         # only after the run_thread hop, so a fast second tap raced past it.
         state.gateway_starting = True
         self.page.run_thread(self._start_gateway_quiet, manual=True)
-
-    def _show_interstitial(self) -> None:
-        ads = self.ads
-        if ads is None:
-            return
-        try:
-            self.page.run_task(ads.show_interstitial)
-        except Exception as exc:
-            LOG.warning("interstitial failed: %s", exc)
 
     def _stop_gateway(self) -> None:
         def work() -> None:
@@ -577,11 +552,11 @@ class AppController:
             # with an empty reason is useless ("unavailable: ").
             name = str(exc) or type(exc).__name__
             LOG.warning("model catalog fetch failed: %s", name)
-            self._notify_error(f"Model catalog unavailable: {name[:200]}")
+            self._notify_error(f"获取模型列表失败：{name[:200]}")
             return
         if not data:
             self._notify_error(
-                "Gateway returned no models. Hit 'Refresh models' on the Server tab.",
+                "网关未返回任何模型，请在“服务”页点击“刷新模型”。",
             )
             return
         try:
@@ -639,7 +614,7 @@ class AppController:
                 state.model = ""
         if data and not ids:
             self._notify_error(
-                "No active chat models. Use Refresh models on the Server tab.",
+                "暂无可用的对话模型，请在“服务”页点击“刷新模型”。",
             )
         LOG.info("model catalog: %d total, %d chat-active", len(data), len(ids))
 
@@ -668,10 +643,10 @@ class AppController:
     def _test_model(self, model_id: str) -> None:
         """One model, one probe: the verdict chip doubles as re-test."""
         if not state.gateway_running:
-            self._notify_error("Gateway is not running. Start it on the Server tab.")
+            self._notify_error("网关未运行，请先在“服务”页启动网关。")
             return
         if state.retesting:
-            self._notify_info("A retest sweep is already running.")
+            self._notify_info("当前已有批量重测任务正在运行。")
             return
         if model_id in state.model_testing:
             return
@@ -703,10 +678,10 @@ class AppController:
         """Serial sweep. `only_not_ready` = every row whose status is not
         "active" — the owner's "retry the untested / rate-limited" ask."""
         if not state.gateway_running:
-            self._notify_error("Gateway is not running. Start it on the Server tab.")
+            self._notify_error("网关未运行，请先在“服务”页启动网关。")
             return
         if state.retesting:
-            self._notify_info("A retest sweep is already running.")
+            self._notify_info("当前已有批量重测任务正在运行。")
             return
         rows = [
             row
@@ -716,7 +691,7 @@ class AppController:
             and (not only_not_ready or str(row.get("status", "active")).lower() != "active")
         ]
         if not rows:
-            self._notify_info("Nothing to retest: every model is active.")
+            self._notify_info("无需重测：所有模型均已可用。")
             return
         # Generation counter: sweep A stopping late must not clear sweep B's
         # flags if the user restarts quickly ( A's finally would clobber B ).
@@ -759,7 +734,7 @@ class AppController:
     def _stop_retest(self) -> None:
         if self._retest_stop is not None:
             self._retest_stop.set()
-        self._notify_info("Stopping the retest sweep after the current model…")
+        self._notify_info("将在当前模型测试完成后停止重测…")
 
     # ── sharing the gateway with someone else ───────────────────────────
     #
@@ -776,7 +751,7 @@ class AppController:
         state.settings_version += 1
         LOG.info("share key regenerated")
         self._refresh_share_key()
-        self._notify_info("New key generated. Copy it to the other client.")
+        self._notify_info("已生成新密钥，请将其复制到其他客户端。")
 
     def _refresh_share_key(self) -> None:
         """Apply share-key settings to the LIVE proxy (owner decision: if the
@@ -795,16 +770,16 @@ class AppController:
         if not session.rekey(key):
             LOG.warning("share proxy rebind failed")
             self._stop_share()
-            self._set_share_error("Sharing stopped: could not apply the new key settings.")
+            self._set_share_error("共享已停止：无法应用新的密钥设置。")
             return
         LOG.info("share proxy re-keyed (auth=%s)", bool(key))
         self._notify_info(
-            "Sharing restarted with your new key settings. The URL is unchanged.",
+            "已使用新密钥重启共享，公网地址保持不变。",
         )
 
     def _start_share(self) -> None:
         if not state.gateway_running:
-            self._notify_error("Gateway is not running. Start it on the Server tab.")
+            self._notify_error("网关未运行，请先在“服务”页启动网关。")
             return
         if self._share is not None:
             self._stop_share()
@@ -816,7 +791,7 @@ class AppController:
             LOG.warning("share start ignored: already in flight")
             # A log line nobody reads is the whole "sharing never started"
             # complaint: say it on screen too.
-            self._notify_info("Sharing is already starting.")
+            self._notify_info("共享正在启动中。")
             return
 
         key = self.settings.share_key if self.settings.require_share_key else ""
@@ -843,7 +818,7 @@ class AppController:
                 session = ShareSession(port, key=key)
                 if not session.start_proxy():
                     self._in_flet_ctx(self._set_share_error)(
-                        "Share proxy failed to bind. Another app may hold the port."
+                        "共享代理绑定端口失败，可能已被其他应用占用。"
                     )
                     return
 
@@ -940,7 +915,7 @@ class AppController:
         launcher = self._url_launcher
         if launcher is None:
             LOG.warning("cannot open console: url launcher missing")
-            self._notify_error("Cannot open console: URL launcher unavailable.")
+            self._notify_error("无法打开控制台：URL 启动器不可用。")
             return
         try:
             # launch_url is a coroutine: run_task awaits it on the Flet loop,
@@ -948,7 +923,7 @@ class AppController:
             self.page.run_task(launcher.launch_url, url)
         except Exception as exc:
             LOG.warning("open console failed: %s", exc)
-            self._notify_error(f"Cannot open console: {str(exc)[:150]}")
+            self._notify_error(f"无法打开控制台：{str(exc)[:150]}")
 
     def _save_settings(self, data: dict) -> None:
         allowed = {
@@ -958,7 +933,6 @@ class AppController:
             "share_enabled",
             "require_share_key",
             "share_key",
-            "interstitial_every",
             "update_check",
         }
         updates = {k: v for k, v in data.items() if k in allowed}
@@ -971,7 +945,7 @@ class AppController:
         except ValidationError as exc:
             msg = str(exc)
             LOG.warning("settings validation error (%s); reverting", msg)
-            self._notify_error(f"Settings not saved: {msg}")
+            self._notify_error(f"设置未保存：{msg}")
             for key, value in previous.items():
                 try:
                     setattr(self.settings, key, value)
@@ -980,7 +954,7 @@ class AppController:
             return
         except Exception as exc:
             LOG.warning("settings value rejected (%s); reverting", exc)
-            self._notify_error(f"Settings not saved: {str(exc)[:200]}")
+            self._notify_error(f"设置未保存：{str(exc)[:200]}")
             for key, value in previous.items():
                 try:
                     setattr(self.settings, key, value)
@@ -1009,12 +983,12 @@ class AppController:
 
             async def _copy() -> None:
                 await clipboard.set(text)
-                show_snack(self.page, "Copied to clipboard")
+                show_snack(self.page, "已复制到剪贴板")
 
             self.page.run_task(_copy)
         except Exception as exc:
             LOG.warning("clipboard copy failed: %s", exc)
-            self._notify_error(f"Copy failed: {str(exc)[:150]}")
+            self._notify_error(f"复制失败：{str(exc)[:150]}")
 
     def _copy_logs(self) -> None:
         """Copy the rolling log file — the terminal is not always visible."""
@@ -1025,11 +999,11 @@ class AppController:
             # Manual check surfaces network failure; boot check stays quiet.
             data = await UpdateService.check_for_updates(raise_on_error=not silent)
         except Exception as exc:
-            self._notify_error(f"Update check failed: {str(exc)[:150]}")
+            self._notify_error(f"检查更新失败：{str(exc)[:150]}")
             return
         if not data:
             if not silent:
-                self._notify_info(f"Up to date. Build {constants.BUILD_NUMBER}.")
+                self._notify_info(f"已是最新版本（构建号 {constants.BUILD_NUMBER}）。")
             return
         state.update_info = data
         if not silent:
@@ -1042,36 +1016,7 @@ class AppController:
             self.page.show_dialog(build_log_terminal(self.page, state, self.methods))
         except Exception as exc:
             LOG.warning("log terminal failed: %s", exc)
-            self._notify_error(f"Could not open the log: {str(exc)[:120]}")
-
-    def _open_about(self) -> None:
-        """Version chip: show what this build is and where it came from."""
-        try:
-            self.page.show_dialog(build_about_dialog(self.page, state, self.methods))
-        except Exception as exc:
-            LOG.warning("about dialog failed: %s", exc)
-            self._notify_error(f"Could not open app details: {str(exc)[:120]}")
-
-    def _open_ad_privacy_options(self) -> None:
-        """GDPR entry point: the UMP privacy-options form when required."""
-        ads = self.ads
-        if ads is None:
-            self._notify_info("Ads are not available in this build.")
-            return
-
-        async def _show() -> None:
-            outcome = await ads.show_privacy_options()
-            if outcome == "not_required":
-                self._notify_info("No additional ad privacy choices are required.")
-            elif outcome == "no_manager":
-                self._notify_info("Consent manager is not ready yet.")
-            elif outcome != "form_shown":
-                self._notify_error(f"Privacy options unavailable: {outcome[:120]}")
-
-        try:
-            self.page.run_task(_show)
-        except Exception as exc:
-            LOG.warning("privacy options failed: %s", exc)
+            self._notify_error(f"无法打开日志：{str(exc)[:120]}")
 
     def _open_update_dialog(self) -> None:
         if not state.update_info:
@@ -1097,12 +1042,6 @@ class AppController:
             LOG.debug("dismiss update: %s", exc)
         state.update_info = None
 
-    async def _boot_ads(self) -> None:
-        if self.ads is None:
-            return
-        await self.ads.gather_consent()
-        await self.ads.preload_interstitial()
-
     def _finish_onboarding(self) -> None:
         self.settings.onboarding_done = True
         self.settings.terms_accepted = True
@@ -1125,13 +1064,13 @@ class AppController:
         launcher = self._url_launcher
         if launcher is None:
             LOG.warning("cannot open %s: url launcher missing", url)
-            self._notify_error("Cannot open link: URL launcher unavailable.")
+            self._notify_error("无法打开链接：URL 启动器不可用。")
             return
         try:
             self.page.run_task(launcher.launch_url, url)
         except Exception as exc:
             LOG.warning("open url failed: %s", exc)
-            self._notify_error(f"Cannot open link: {str(exc)[:150]}")
+            self._notify_error(f"无法打开链接：{str(exc)[:150]}")
 
     # --- lifecycle / system-back -------------------------------------------
 
@@ -1330,18 +1269,9 @@ class AppController:
         self.page.run_thread(work)
 
     def _finish_quit(self) -> None:
-        """Flet-context step: release the ads, THEN destroy the window — one
-        run_task chain so window teardown can never race the ad release."""
+        """Flet-context step: destroy the window cleanly on the UI loop."""
 
         async def _close_then_destroy() -> None:
-            ads = self.ads
-            if ads is not None:
-                try:
-                    # Bounded: a hung ad SDK must never wedge quit with the
-                    # _quitting latch already set (no retry possible).
-                    await asyncio.wait_for(ads.close(), timeout=5)
-                except Exception as exc:
-                    LOG.debug("ad close: %s", exc)
             self._destroy_window()
 
         # Closed-loop guard: during teardown run_task itself raises

@@ -11,7 +11,6 @@ class Services:
     settings: Any = None
     http: Any = None
     engine: Any = None
-    ads: Any = None
     update: Any = None
 
 

@@ -18,7 +18,6 @@ import time
 
 import flet as ft
 
-from components.banner_ad import build_banner_ad
 from components.thinking import ThinkingBlock
 from core import theme, tokens
 from core.catalog import chat_models
@@ -158,7 +157,7 @@ def TestScreen():
                     lambda: _apply(
                         answer_text="",
                         reasoning_text="",
-                        err=f"Request failed: {name[:300]}",
+                        err=f"请求失败：{name[:300]}",
                         request=request_text,
                         response="",
                         meta="",
@@ -180,7 +179,7 @@ def TestScreen():
             usage_bits = [f"{ms} ms"]
             if usage:
                 usage_bits.append(
-                    f"in {usage.get('prompt_tokens', 0)} · out "
+                    f"输入 {usage.get('prompt_tokens', 0)} · 输出 "
                     f"{usage.get('completion_tokens', 0)} tokens"
                 )
             meta = " · ".join(usage_bits)
@@ -189,7 +188,7 @@ def TestScreen():
                     lambda: _apply(
                         answer_text="",
                         reasoning_text=thought,
-                        err=f"HTTP {status} — see the raw response below.",
+                        err=f"HTTP {status} — 请查看下方原始响应。",
                         request=request_text,
                         response=response_text,
                         meta=meta,
@@ -202,8 +201,7 @@ def TestScreen():
                         answer_text="",
                         reasoning_text=thought,
                         err=(
-                            "The model returned an empty reply. Pick another model "
-                            "or hit Refresh models on the Server tab."
+                            "模型返回了空回复，请切换其他模型或在“服务”页点击“刷新模型”。"
                         ),
                         request=request_text,
                         response=response_text,
@@ -264,7 +262,7 @@ def TestScreen():
                     ],
                 ),
             ),
-            tooltip="Pick a model",
+            tooltip="选择模型",
             items=items,
         )
         if items
@@ -276,7 +274,7 @@ def TestScreen():
             border_radius=tokens.RADIUS_PILL,
             bgcolor=theme.surface_2(is_dark),
             content=ft.Text(
-                "No models yet — start the gateway on the Server tab.",
+                "暂无模型 — 请先在“服务”页启动网关。",
                 size=tokens.FONT_SM,
                 color=theme.dim(is_dark),
             ),
@@ -335,9 +333,9 @@ def TestScreen():
             ),
         )
     if request_json:
-        rows.append(_tech_block("REQUEST", request_json))
+        rows.append(_tech_block("请求内容", request_json))
     if response_json:
-        rows.append(_tech_block("RESPONSE", response_json))
+        rows.append(_tech_block("响应内容", response_json))
     if meta_line:
         rows.append(
             ft.Text(
@@ -349,7 +347,7 @@ def TestScreen():
     if not rows and not busy:
         rows.append(
             ft.Text(
-                "Pick a model, type a prompt, and send.",
+                "选择一个模型，输入提示词并发送。",
                 size=tokens.FONT_MD,
                 color=ft.Colors.ON_SURFACE_VARIANT,
             ),
@@ -364,7 +362,7 @@ def TestScreen():
             controls=[
                 ft.TextField(
                     value=draft,
-                    hint_text="Ask anything",
+                    hint_text="输入任意内容",
                     expand=True,
                     dense=True,
                     multiline=True,
@@ -385,7 +383,7 @@ def TestScreen():
                 ft.IconButton(
                     icon=ft.Icons.STOP_ROUNDED if busy else ft.Icons.SEND_ROUNDED,
                     icon_color=ft.Colors.WHITE,
-                    tooltip="Stop" if busy else "Send",
+                    tooltip="停止" if busy else "发送",
                     disabled=not busy and not draft.strip(),
                     style=ft.ButtonStyle(shape=ft.CircleBorder(), bgcolor=theme.PRIMARY),
                     on_click=lambda _e: _stop_probe() if busy else _send(),
@@ -419,7 +417,6 @@ def TestScreen():
                     auto_scroll=False,
                 ),
             ),
-            build_banner_ad(),
             composer,
         ],
     )

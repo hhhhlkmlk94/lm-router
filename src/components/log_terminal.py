@@ -32,7 +32,7 @@ def build_log_terminal(
         f"{r.get('ts', '')}  {r.get('level', 'INFO'):<7}  {r.get('msg', '')}"
         for r in records()[-_MAX_LINES:]
     ]
-    body = "\n".join(lines) or "No log output yet."
+    body = "\n".join(lines) or "暂无日志输出。"
 
     return ft.AlertDialog(
         modal=False,
@@ -46,7 +46,7 @@ def build_log_terminal(
                     size=tokens.ICON_MD,
                 ),
                 ft.Text(
-                    "Activity log",
+                    "活动日志",
                     size=tokens.FONT_MD,
                     weight=ft.FontWeight.BOLD,
                     color=theme.PRIMARY,
@@ -54,7 +54,7 @@ def build_log_terminal(
                 ),
                 ft.IconButton(
                     icon=ft.Icons.COPY_ROUNDED,
-                    tooltip="Copy the whole log",
+                    tooltip="复制全部日志",
                     icon_size=tokens.ICON_SM,
                     icon_color=theme.PRIMARY,
                     on_click=lambda _e: methods.copy_logs(),
@@ -88,7 +88,7 @@ def build_log_terminal(
             ),
         ),
         actions=[
-            ft.TextButton("Close", on_click=lambda _e: page.pop_dialog()),
+            ft.TextButton("关闭", on_click=lambda _e: page.pop_dialog()),
         ],
         actions_alignment=ft.MainAxisAlignment.END,
     )

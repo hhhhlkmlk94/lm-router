@@ -105,11 +105,11 @@ class ServerNotificationService:
             await self._notifications.start_foreground_service(
                 id=_FGS_ID,
                 title="LM Router",
-                body=f"Gateway running \u00b7 port {port}",
+                body=f"网关运行中 · 端口 {port}",
                 payload="gateway:running",
                 start_type=ftn.AndroidServiceStartType.STICKY,
                 service_types=[ftn.AndroidForegroundServiceType.SPECIAL_USE],
-                actions=[ftn.NotificationAction(id="exit", title="Exit")],
+                actions=[ftn.NotificationAction(id="exit", title="退出")],
             )
             self._fgs_running = True
             LOG.info("FGS started (port %d)", port)

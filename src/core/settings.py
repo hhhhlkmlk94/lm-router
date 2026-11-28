@@ -42,7 +42,6 @@ class AppSettings:
     __slots__ = (
         "gateway_autostart",
         "gateway_port",
-        "interstitial_every",
         "last_model",
         "onboarding_done",
         "require_share_key",
@@ -68,7 +67,6 @@ class AppSettings:
         self.share_enabled = False
         self.require_share_key = False
         self.share_key = ""
-        self.interstitial_every = constants.INTERSTITIAL_EVERY
         self.update_check = True
         for key, value in data.items():
             if key in AppSettings.__slots__:
@@ -82,21 +80,13 @@ class AppSettings:
             try:
                 port = int(value)  # type: ignore[arg-type]
             except TypeError, ValueError:
-                raise ValidationError("Port must be a number from 1 to 65535.") from None
+                raise ValidationError("端口号必须是 1 到 65535 之间的数字。") from None
             if not 1 <= port <= 65535:
-                raise ValidationError("Port must be a number from 1 to 65535.")
+                raise ValidationError("端口号必须是 1 到 65535 之间的数字。")
             value = port
         elif name == "theme":
             if value not in _THEMES:
-                raise ValidationError("Theme must be system, light, or dark.")
-        elif name == "interstitial_every":
-            try:
-                every = int(value)  # type: ignore[arg-type]
-            except TypeError, ValueError:
-                raise ValidationError("Interstitial interval must be 1 or more.") from None
-            if every < 1:
-                raise ValidationError("Interstitial interval must be 1 or more.")
-            value = every
+                raise ValidationError("主题必须是 system、light 或 dark。")
         object.__setattr__(self, name, value)
 
     def to_stored(self) -> dict:
@@ -111,7 +101,6 @@ class AppSettings:
             "share_enabled": self.share_enabled,
             "require_share_key": self.require_share_key,
             "share_key": self.share_key,
-            "interstitial_every": self.interstitial_every,
             "update_check": self.update_check,
         }
 
@@ -131,7 +120,7 @@ class AppSettings:
             # list on entry), so the message actually reaches the UI.
             LOG.error("settings invalid (%s), starting with defaults", exc)
             fallback = cls.from_stored({})
-            _LOAD_WARNINGS.append("Stored settings were invalid. Started with defaults.")
+            _LOAD_WARNINGS.append("存储的设置无效，已恢复默认设置。")
             return fallback
 
     @classmethod
@@ -151,7 +140,7 @@ class AppSettings:
             # decode errors escape and abort startup.
             LOG.warning("settings unreadable (%s), moving aside", exc)
             _LOAD_WARNINGS.append(
-                "Settings file unreadable. Started fresh. Backup: app_settings.json.bak.",
+                "设置文件无法读取，已重置。备份文件：app_settings.json.bak。",
             )
             with contextlib.suppress(OSError):
                 path.replace(path.with_suffix(".json.bak"))
@@ -159,8 +148,7 @@ class AppSettings:
         if not isinstance(data, dict):
             LOG.warning("settings file is valid JSON but not an object, moving aside")
             _LOAD_WARNINGS.append(
-                "Settings file was not a JSON object. Started fresh. "
-                "Backup: app_settings.json.bak.",
+                "设置文件格式无效，已重置。备份文件：app_settings.json.bak。",
             )
             with contextlib.suppress(OSError):
                 path.replace(path.with_suffix(".json.bak"))

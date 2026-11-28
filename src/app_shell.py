@@ -46,17 +46,17 @@ def _sync_navigation_bar(page, state, methods) -> None:
             ft.NavigationBarDestination(
                 icon=ft.Icons.DNS_OUTLINED,
                 selected_icon=ft.Icons.DNS,
-                label="Server",
+                label="服务",
             ),
             ft.NavigationBarDestination(
                 icon=ft.Icons.SCIENCE_OUTLINED,
                 selected_icon=ft.Icons.SCIENCE_ROUNDED,
-                label="Test",
+                label="测试",
             ),
             ft.NavigationBarDestination(
                 icon=ft.Icons.SETTINGS_OUTLINED,
                 selected_icon=ft.Icons.SETTINGS,
-                label="Settings",
+                label="设置",
             ),
         ],
     )
@@ -119,7 +119,7 @@ def AppShell():
                         color=ft.Colors.ON_ERROR,
                     ),
                     ft.Text(
-                        "You're offline. Gateway and sharing may be unavailable.",
+                        "当前处于离线状态，网关与共享功能可能不可用。",
                         size=tokens.FONT_MD,
                         weight=ft.FontWeight.BOLD,
                         color=ft.Colors.ON_ERROR,
@@ -140,7 +140,7 @@ def AppShell():
                 expand=True,
                 spacing=0,
                 controls=[
-                    AppHeader(title="Test", show_quit=True),
+                    AppHeader(title="测试", show_quit=True),
                     TestScreen(key=ft.ValueKey("view-test")),
                 ],
             )
@@ -149,7 +149,7 @@ def AppShell():
                 expand=True,
                 spacing=0,
                 controls=[
-                    AppHeader(title="Settings", show_quit=True),
+                    AppHeader(title="设置", show_quit=True),
                     SettingsScreen(key=ft.ValueKey("view-settings")),
                 ],
             )
@@ -159,13 +159,13 @@ def AppShell():
             spacing=0,
             controls=[
                 AppHeader(
-                    title="Server",
+                    title="服务",
                     show_quit=True,
                     extra_actions=[
                         ft.IconButton(
                             ft.Icons.TERMINAL_ROUNDED,
                             icon_size=tokens.ICON_MD,
-                            tooltip="Activity log",
+                            tooltip="活动日志",
                             on_click=lambda _: methods.open_log_terminal(),
                         ),
                     ],

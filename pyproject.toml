@@ -10,7 +10,6 @@ authors = [
 requires-python = ">=3.14,<3.15"
 dependencies = [
     "flet>=1.1.2",
-    "flet-ads>=1.1.2",
     "flet-notifications>=1.1.2",
 ]
 
@@ -41,7 +40,7 @@ dark_color = "#0a0a0a"
 [tool.flet.boot_screen]
 name = "flet"
 [tool.flet.boot_screen.flet]
-startup_message = "Starting LM Router..."
+startup_message = "正在启动 LM Router..."
 
 [tool.flet.deep_linking]
 scheme = "lmrouter"
@@ -53,9 +52,6 @@ bundle_id = "ng.kiri.lmrouter"
 # Our own Android resources (the notification small icon drawable), copied
 # into the generated android/app/src/main/res by flet build.
 res_dir = "android_res"
-
-[tool.flet.android.meta_data]
-"com.google.android.gms.ads.APPLICATION_ID" = "ca-app-pub-5679949845754640~4946644229"
 
 [tool.flet.android.permission]
 "android.permission.INTERNET" = true
@@ -77,7 +73,7 @@ foregroundServiceType = "specialUse"
 "android.hardware.touchscreen" = true
 
 [tool.flet.android.signing]
-key_store = "../../../../kiri_keystore.jks"
+key_store = "../../../../signing.jks"
 key_alias = "upload"
 
 # flet_cli defaults jvmargs to -Xmx8G which OOMs on 7 GB CI runners; merged

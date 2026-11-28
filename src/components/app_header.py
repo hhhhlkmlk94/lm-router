@@ -69,7 +69,7 @@ def AppHeader(
                     vertical_alignment=ft.CrossAxisAlignment.CENTER,
                     controls=[
                         ft.Text(
-                            f"Update: {update_version}",
+                            f"更新: {update_version}",
                             size=tokens.FONT_XS,
                             weight=ft.FontWeight.BOLD,
                             color=ft.Colors.PRIMARY,
@@ -93,7 +93,7 @@ def AppHeader(
                 bgcolor=ft.Colors.with_opacity(tokens.OPACITY_STRONG, ft.Colors.PRIMARY),
                 border=ft.Border.all(1.5, ft.Colors.PRIMARY),
                 ink=True,
-                tooltip="New update available",
+                tooltip="发现新版本",
                 on_click=lambda _: methods.open_update_dialog(),
             ),
         )
@@ -115,11 +115,7 @@ def AppHeader(
                 ),
                 border_radius=tokens.RADIUS_CHIP,
                 bgcolor=ft.Colors.with_opacity(tokens.OPACITY_LIGHT, ft.Colors.ON_SURFACE_VARIANT),
-                tooltip=f"{constants.APP_NAME} {constants.APP_VERSION}. Tap for details",
-                # Only Container is tappable in flet 1.0; this chip used to be
-                # inert, so tapping the version did nothing at all.
-                ink=True,
-                on_click=lambda _: methods.open_about(),
+                tooltip=f"{constants.APP_NAME} {constants.APP_VERSION}",
             ),
         )
     right.append(
@@ -127,7 +123,7 @@ def AppHeader(
             icon=_theme_icon(state.theme_mode),
             icon_size=tokens.ICON_SM + 2,
             on_click=_cycle_theme,
-            tooltip="Theme: light / dark / system",
+            tooltip="主题：浅色 / 深色 / 跟随系统",
         ),
     )
     if show_quit:
@@ -142,7 +138,7 @@ def AppHeader(
                 # IconButton takes `icon_color`; `color` is not a flet 1.0 property.
                 icon_color=ft.Colors.ERROR,
                 on_click=lambda _: methods.quit_app(),
-                tooltip="Quit LM Router",
+                tooltip="退出 LM Router",
             ),
         )
 

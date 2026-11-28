@@ -4,7 +4,6 @@ import json
 
 import flet as ft
 
-from components.banner_ad import build_banner_ad
 from core import logging as applog
 from core import theme, tokens
 from core.catalog import (
@@ -32,14 +31,14 @@ _MAX_LOG_ROWS = 200  # ring holds 500; rendering every row per log bump janked (
 # the app is the LOCAL console's sibling, so the full table (including
 # /account-limits and /systemone) is operator-facing and safe here.
 _ENDPOINT_REFERENCE = [
-    ("GET", "/", "This console"),
-    ("GET", "/health", "Status, uptime"),
-    ("GET", "/v1/models", "Model catalog (add ?refresh=true to re-probe)"),
-    ("GET", "/account-limits", "Model availability overview"),
-    ("GET", "/status", "Counts only, no names"),
-    ("POST", "/v1/chat/completions", "Chat completions with automatic routing"),
-    ("POST", "/v1/responses", "Responses API passthrough"),
-    ("POST", "/v1/systemone", "SystemOne passthrough"),
+    ("GET", "/", "本地控制台"),
+    ("GET", "/health", "服务状态与运行时长"),
+    ("GET", "/v1/models", "模型列表（加 ?refresh=true 可重新探测）"),
+    ("GET", "/account-limits", "模型可用性概览"),
+    ("GET", "/status", "仅统计数量，不含模型名"),
+    ("POST", "/v1/chat/completions", "对话补全（自动路由）"),
+    ("POST", "/v1/responses", "Responses API 透传"),
+    ("POST", "/v1/systemone", "SystemOne 透传"),
 ]
 
 
@@ -71,7 +70,7 @@ def _kv_row(label: str, value: str, methods, is_dark: bool) -> ft.Control:
             ft.IconButton(
                 ft.Icons.CONTENT_COPY_ROUNDED,
                 icon_size=tokens.ICON_XS,
-                tooltip=f"Copy {label}",
+                tooltip=f"复制{label}",
                 on_click=lambda e, v=value: methods.copy_text(v),
             ),
         )
@@ -100,10 +99,10 @@ def _fmt_uptime(seconds: int) -> str:
     hours, rem = divmod(seconds, 3600)
     minutes, secs = divmod(rem, 60)
     if hours:
-        return f"{hours}h {minutes}m"
+        return f"{hours}小时 {minutes}分"
     if minutes:
-        return f"{minutes}m {secs}s"
-    return f"{secs}s"
+        return f"{minutes}分 {secs}秒"
+    return f"{secs}秒"
 
 
 @ft.component
@@ -156,7 +155,7 @@ def ServerScreen():
                         height=tokens.ICON_XS,
                         stroke_width=2,
                     ),
-                    ft.Text("testing", size=tokens.FONT_2XS, color=theme.dim(is_dark)),
+                    ft.Text("测试中", size=tokens.FONT_2XS, color=theme.dim(is_dark)),
                 ],
             )
         result = state.model_test_results.get(model_id)
@@ -167,16 +166,16 @@ def ServerScreen():
                 label = f"\u2713 {ms}ms" if ms is not None else "\u2713"
                 color = ft.Colors.GREEN
             elif verdict == "RATE":
-                label, color = "\u2717 rate limited", ft.Colors.AMBER
+                label, color = "\u2717 限流", ft.Colors.AMBER
             elif verdict == "EMPTY":
-                label, color = "\u2717 no reply", ft.Colors.AMBER
+                label, color = "\u2717 无回复", ft.Colors.AMBER
             else:
-                label = f"\u2717 failed ({ms}ms)" if ms else "\u2717 failed"
+                label = f"\u2717 失败 ({ms}ms)" if ms else "\u2717 失败"
                 color = ft.Colors.ERROR
-            tooltip = f"Test again (last: {verdict})"
+            tooltip = f"重新测试（上次：{verdict}）"
         else:
-            label, color = "Test", theme.dim(is_dark)
-            tooltip = "Probe this model through the gateway"
+            label, color = "测试", theme.dim(is_dark)
+            tooltip = "通过本地网关探测此模型"
         return ft.Container(
             padding=ft.Padding.symmetric(
                 horizontal=tokens.SPACE_TIGHT,
@@ -199,7 +198,7 @@ def ServerScreen():
 
     running = state.gateway_running
     status_color = ft.Colors.GREEN if running else ft.Colors.ERROR
-    status_text = "running" if running else "stopped"
+    status_text = "运行中" if running else "已停止"
 
     # Filter logs by level (cap rendered rows: 500 Text controls per render
     # caused visible jank on every log bump)
@@ -232,7 +231,7 @@ def ServerScreen():
     if not log_rows:
         log_rows.append(
             ft.Text(
-                "No matching log output.",
+                "暂无匹配的日志输出。",
                 size=tokens.FONT_BODY_SM,
                 color=ft.Colors.ON_SURFACE_VARIANT,
             ),
@@ -252,7 +251,7 @@ def ServerScreen():
     quit_button: list[ft.Control] = (
         [
             ft.OutlinedButton(
-                "Quit",
+                "退出",
                 icon=ft.Icons.CLOSE,
                 style=ft.ButtonStyle(
                     color=ft.Colors.ERROR,
@@ -284,16 +283,14 @@ def ServerScreen():
         summary = ""
         if model_counts:
             summary = (
-                f"{model_counts.get('active', 0)} active"
+                f"{model_counts.get('active', 0)} 个可用"
                 + (
-                    # Owner wording: "rate limited" on the surface
-                    # (the wire key stays `degraded`).
-                    f" · {model_counts.get('degraded', 0)} rate limited"
+                    f" · {model_counts.get('degraded', 0)} 个限流"
                     if model_counts.get("degraded")
                     else ""
                 )
                 + (
-                    f" · {model_counts.get('failed', 0)} failed"
+                    f" · {model_counts.get('failed', 0)} 个失败"
                     if model_counts.get("failed")
                     else ""
                 )
@@ -315,7 +312,7 @@ def ServerScreen():
                         vertical_alignment=ft.CrossAxisAlignment.CENTER,
                         controls=[
                             ft.Text(
-                                "Local gateway",
+                                "本地网关",
                                 size=tokens.FONT_MD,
                                 weight=ft.FontWeight.W_600,
                                 color=theme.text_color(is_dark),
@@ -331,7 +328,7 @@ def ServerScreen():
                                     theme.PRIMARY,
                                 ),
                                 content=ft.Text(
-                                    state.gateway_source or "running",
+                                    state.gateway_source or "运行中",
                                     size=tokens.FONT_2XS,
                                     weight=ft.FontWeight.W_600,
                                     color=theme.PRIMARY,
@@ -339,11 +336,11 @@ def ServerScreen():
                             ),
                         ],
                     ),
-                    _kv_row("Admin console", local_url, methods, is_dark),
-                    _kv_row("OpenAI base URL", api_url, methods, is_dark),
-                    *([_kv_row("Health", summary, None, is_dark)] if summary else []),
+                    _kv_row("管理控制台", local_url, methods, is_dark),
+                    _kv_row("OpenAI 基础地址", api_url, methods, is_dark),
+                    *([_kv_row("健康状态", summary, None, is_dark)] if summary else []),
                     ft.Text(
-                        "Binds 127.0.0.1. Not reachable from another device unless you share it.",
+                        "仅监听 127.0.0.1，如需其他设备访问请开启下方公网共享。",
                         size=tokens.FONT_2XS,
                         color=theme.dim(is_dark),
                     ),
@@ -369,7 +366,7 @@ def ServerScreen():
     )
     _snippets = [
         (
-            "Any OpenAI-compatible tool",
+            "任意兼容 OpenAI 的工具",
             "Base URL: "
             + _api_url
             + chr(10)
@@ -444,7 +441,7 @@ def ServerScreen():
                                 ft.IconButton(
                                     ft.Icons.CONTENT_COPY_ROUNDED,
                                     icon_size=tokens.ICON_XS,
-                                    tooltip=f"Copy {title}",
+                                    tooltip=f"复制 {title}",
                                     on_click=lambda _e, s=snippet: methods.copy_text(s),
                                 ),
                             ],
@@ -472,7 +469,7 @@ def ServerScreen():
                 tight=True,
                 controls=[
                     ft.Text(
-                        "Connect a tool",
+                        "接入客户端",
                         size=tokens.FONT_MD,
                         weight=ft.FontWeight.W_600,
                     ),
@@ -489,7 +486,7 @@ def ServerScreen():
                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
                 controls=[
                     ft.Text(
-                        "Endpoints",
+                        "接口列表",
                         size=tokens.FONT_MD,
                         weight=ft.FontWeight.W_600,
                     ),
@@ -547,7 +544,7 @@ def ServerScreen():
 
         share_action: ft.Control = (
             ft.FilledButton(
-                "Stop sharing",
+                "停止共享",
                 icon=ft.Icons.STOP_CIRCLE_OUTLINED,
                 on_click=lambda _: methods.stop_share(),
             )
@@ -557,7 +554,7 @@ def ServerScreen():
                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
                 controls=[
                     ft.FilledButton(
-                        "Start sharing",
+                        "开始共享",
                         icon=ft.Icons.PUBLIC_ROUNDED,
                         # The claim retries for 30s; without this the button
                         # read as dead for the whole retry window.
@@ -574,7 +571,7 @@ def ServerScreen():
                             # The claim retries for 30s; a bare ring next to a
                             # disabled button read as a dead control.
                             ft.Text(
-                                "Starting tunnel…",
+                                "正在建立隧道…",
                                 size=tokens.FONT_XS,
                                 color=theme.dim(is_dark),
                             ),
@@ -597,14 +594,13 @@ def ServerScreen():
                         expand=True,
                         controls=[
                             ft.Text(
-                                "Share",
+                                "公网共享",
                                 size=tokens.FONT_MD,
                                 weight=ft.FontWeight.W_600,
                                 color=theme.text_color(is_dark),
                             ),
                             ft.Text(
-                                "Publishes the gateway on a public URL. "
-                                "Point any OpenAI client at the base URL.",
+                                "通过公网 URL 发布本地网关，可将任何 OpenAI 客户端指向该基础地址。",
                                 size=tokens.FONT_XS,
                                 color=theme.dim(is_dark),
                             ),
@@ -635,7 +631,7 @@ def ServerScreen():
                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
                 controls=[
                     ft.Text(
-                        "Require API key",
+                        "需要 API 密钥",
                         size=tokens.FONT_SM,
                         color=theme.text_color(is_dark),
                     ),
@@ -659,8 +655,8 @@ def ServerScreen():
                     controls=[
                         ft.TextField(
                             value=key_draft,
-                            label="API key",
-                            hint_text="Generate a key or type one",
+                            label="API 密钥",
+                            hint_text="生成或输入自定义密钥",
                             text_size=tokens.FONT_SM,
                             # TextField has no font_family in flet 1.0 — the
                             # font belongs to a TextStyle (a bare kwarg raises
@@ -673,12 +669,12 @@ def ServerScreen():
                         ),
                         ft.IconButton(
                             ft.Icons.AUTORENEW_ROUNDED,
-                            tooltip="Generate key",
+                            tooltip="生成密钥",
                             on_click=lambda _: methods.regenerate_share_key(),
                         ),
                         ft.IconButton(
                             ft.Icons.CONTENT_COPY_ROUNDED,
-                            tooltip="Copy key",
+                            tooltip="复制密钥",
                             # Draft, not prefs: copy what the user SEES —
                             # blur/submit commits it moments later.
                             on_click=lambda _e, k=key_draft: methods.copy_text(k),
@@ -690,7 +686,7 @@ def ServerScreen():
             # /v1 is what an OpenAI client expects as its base_url: the client
             # appends /chat/completions to it.
             base_url = state.share_url.rstrip("/") + "/v1"
-            controls.append(_kv_row("Base URL", base_url, methods, is_dark))
+            controls.append(_kv_row("基础地址", base_url, methods, is_dark))
             controls.append(
                 ft.Container(
                     padding=ft.Padding.symmetric(
@@ -700,11 +696,9 @@ def ServerScreen():
                     border_radius=tokens.RADIUS_MD,
                     bgcolor=ft.Colors.with_opacity(tokens.OPACITY_FAINT, theme.PRIMARY),
                     content=ft.Text(
-                        "Any client on this URL sees the full model catalog via "
-                        "/v1/models, not only the model selected here. The URL "
-                        "changes on every start and stops when you stop sharing. "
-                        "API and LLM clients connect directly; a browser tab may "
-                        "show a one-time tunnel notice.",
+                        "访问此地址的客户端可通过 /v1/models 查看完整模型列表。"
+                        "每次开启共享的地址都会变化，停止共享后立即失效。"
+                        "API 与 LLM 客户端可直接连接；浏览器访问可能弹出一次性隧道提示。",
                         size=tokens.FONT_2XS,
                         color=theme.PRIMARY,
                     ),
@@ -723,10 +717,8 @@ def ServerScreen():
                     border_radius=tokens.RADIUS_MD,
                     bgcolor=ft.Colors.with_opacity(tokens.OPACITY_FAINT, theme.WARNING),
                     content=ft.Text(
-                        "Open sharing: anyone with this URL runs on your "
-                        "connection, so their requests count against your "
-                        "free-model rate limits. Turn on Require API key to "
-                        "restrict who can use it.",
+                        "当前为开放共享：任何拿到此地址的人都会使用你的网络发起请求并消耗免费模型额度。"
+                        "建议开启“需要 API 密钥”限制访问。",
                         size=tokens.FONT_2XS,
                         color=theme.WARNING,
                     ),
@@ -945,7 +937,7 @@ def ServerScreen():
                     scroll=ft.ScrollMode.AUTO,
                     controls=[
                         ft.Text(
-                            f"Model Catalog ({models_count})",
+                            f"模型目录 ({models_count})",
                             size=tokens.FONT_MD,
                             weight=ft.FontWeight.W_600,
                         ),
@@ -956,13 +948,13 @@ def ServerScreen():
                                 *(
                                     [
                                         ft.Text(
-                                            f"Testing {state.retest_progress[0]}/"
+                                            f"测试中 {state.retest_progress[0]}/"
                                             f"{state.retest_progress[1]}\u2026",
                                             size=tokens.FONT_XS,
                                             color=theme.PRIMARY,
                                         ),
                                         ft.TextButton(
-                                            "Stop",
+                                            "停止",
                                             style=_compact_button_style(),
                                             on_click=lambda _: methods.stop_retest(),
                                         ),
@@ -970,13 +962,13 @@ def ServerScreen():
                                     if state.retesting
                                     else [
                                         ft.TextButton(
-                                            f"Retest not-ready ({_not_ready_count()})",
+                                            f"重测未就绪 ({_not_ready_count()})",
                                             style=_compact_button_style(),
                                             disabled=_not_ready_count() == 0,
                                             on_click=lambda _: methods.retest_models(True),
                                         ),
                                         ft.TextButton(
-                                            "Test all",
+                                            "全部测试",
                                             style=_compact_button_style(),
                                             disabled=models_count == 0,
                                             on_click=lambda _: methods.retest_models(False),
@@ -984,7 +976,7 @@ def ServerScreen():
                                     ]
                                 ),
                                 ft.Text(
-                                    "free inference" if running else "gateway offline",
+                                    "免费推理" if running else "网关离线",
                                     size=tokens.FONT_XS,
                                     color=ft.Colors.ON_SURFACE_VARIANT,
                                 ),
@@ -1010,7 +1002,7 @@ def ServerScreen():
                     if model_items
                     else [
                         ft.Text(
-                            "No models. Use Refresh models.",
+                            "暂无模型，请点击“刷新模型”。",
                             size=tokens.FONT_SM,
                             color=ft.Colors.ON_SURFACE_VARIANT,
                         ),
@@ -1023,13 +1015,8 @@ def ServerScreen():
     # ONE control tree: this row used to be inserted into two headers, which
     # is an invalid tree (a control with two parents) and duplicated the
     # title and the line count.
-    def _log_chip(label: str) -> ft.Container:
-        """Filter toggle at the chat row's pill scale.
-
-        Material Chips were taller than the log lines themselves (owner
-        complaint: the filter bar out-sized the logs it filters). This is the
-        same compact pill shape the SessionBar uses above the responses.
-        """
+    def _log_chip(label: str, text: str) -> ft.Container:
+        """Filter toggle at the chat row's pill scale."""
         active = log_filter == label
         fg = theme.PRIMARY if active else theme.dim(is_dark)
         return ft.Container(
@@ -1044,7 +1031,7 @@ def ServerScreen():
             ),
             on_click=lambda _, lvl=label: set_log_filter(lvl),
             content=ft.Text(
-                label,
+                text,
                 size=tokens.FONT_XS,
                 weight=ft.FontWeight.W_600,
                 color=fg,
@@ -1055,10 +1042,10 @@ def ServerScreen():
         spacing=tokens.SPACE_TIGHT,
         vertical_alignment=ft.CrossAxisAlignment.CENTER,
         controls=[
-            _log_chip("ALL"),
-            _log_chip("INFO"),
-            _log_chip("WARNING"),
-            _log_chip("ERROR"),
+            _log_chip("ALL", "全部"),
+            _log_chip("INFO", "信息"),
+            _log_chip("WARNING", "警告"),
+            _log_chip("ERROR", "错误"),
         ],
     )
 
@@ -1094,17 +1081,17 @@ def ServerScreen():
                                 ),
                                 ft.Text(status_text, weight=ft.FontWeight.W_600),
                                 ft.Text(
-                                    f"port {state.gateway_port}",
+                                    f"端口 {state.gateway_port}",
                                     color=ft.Colors.ON_SURFACE_VARIANT,
                                 ),
                                 ft.Text(
-                                    f"up {_fmt_uptime(state.gateway_uptime)}",
+                                    f"运行 {_fmt_uptime(state.gateway_uptime)}",
                                     color=ft.Colors.ON_SURFACE_VARIANT,
                                 ),
                             ],
                         ),
                         ft.Text(
-                            state.gateway_source or "engine not loaded",
+                            state.gateway_source or "引擎未加载",
                             size=tokens.FONT_SM,
                             color=ft.Colors.ON_SURFACE_VARIANT,
                         ),
@@ -1126,12 +1113,12 @@ def ServerScreen():
                                     # Reflect the in-flight start so a second
                                     # press cannot race the first.
                                     (
-                                        "Stop gateway"
+                                        "停止网关"
                                         if running
                                         else (
-                                            "Starting…"
+                                            "正在启动…"
                                             if state.gateway_starting
-                                            else "Start gateway"
+                                            else "启动网关"
                                         )
                                     ),
                                     icon=(ft.Icons.STOP if running else ft.Icons.PLAY_ARROW),
@@ -1144,14 +1131,14 @@ def ServerScreen():
                                     ),
                                 ),
                                 ft.OutlinedButton(
-                                    "Refresh models",
+                                    "刷新模型",
                                     icon=ft.Icons.REFRESH,
                                     style=_compact_button_style(),
                                     on_click=lambda _: methods.refresh_models(),
                                     disabled=not running,
                                 ),
                                 ft.OutlinedButton(
-                                    "Open console",
+                                    "打开控制台",
                                     icon=ft.Icons.OPEN_IN_NEW,
                                     style=_compact_button_style(),
                                     on_click=lambda _: methods.open_gateway_console(),
@@ -1164,16 +1151,10 @@ def ServerScreen():
                 ),
             ),
             *([conn_card] if conn_card is not None else []),
-            # Owner: one banner between the local gateway section and the
-            # share card, one before the model catalog, one before the logs.
-            # None after the logs.
-            build_banner_ad(),
             *([share_card] if share_card is not None else []),
             snippets_card,
             api_ref_card,
-            build_banner_ad(),
             catalog_card,
-            build_banner_ad(),
             ft.Container(
                 padding=ft.Padding.symmetric(
                     horizontal=tokens.SPACE_MD,
@@ -1203,12 +1184,12 @@ def ServerScreen():
                                                 spacing=tokens.SPACE_SM,
                                                 controls=[
                                                     ft.Text(
-                                                        "Logs",
+                                                        "日志",
                                                         size=tokens.FONT_MD,
                                                         weight=ft.FontWeight.W_600,
                                                     ),
                                                     ft.Text(
-                                                        f"{len(log_rows)} lines",
+                                                        f"{len(log_rows)} 行",
                                                         size=tokens.FONT_SM,
                                                         color=ft.Colors.ON_SURFACE_VARIANT,
                                                     ),
@@ -1216,9 +1197,9 @@ def ServerScreen():
                                             ),
                                             filter_chips,
                                             ft.TextButton(
-                                                "Copy log file",
+                                                "复制日志文件",
                                                 icon=ft.Icons.CONTENT_COPY_ROUNDED,
-                                                tooltip="Copy log file",
+                                                tooltip="复制日志文件",
                                                 on_click=lambda _: methods.copy_logs(),
                                             ),
                                         ],

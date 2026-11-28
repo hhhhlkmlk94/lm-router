@@ -22,15 +22,15 @@ AUTO_MODEL_ID = "auto"
 #   kani's OpenAIEngine speaks either the Chat Completions shape or the
 #   Responses shape; picking the wrong one yields empty/unparsable replies.
 ENDPOINTS: dict[str, tuple[str, str | None]] = {
-    "chat.completion": ("Chat completion", "chat_completions"),
-    "chat.completions": ("Chat completion", "chat_completions"),
-    "chat": ("Chat completion", "chat_completions"),
-    "response": ("Response", "responses"),
-    "responses": ("Response", "responses"),
-    "systemone": ("System one", None),
+    "chat.completion": ("对话补全", "chat_completions"),
+    "chat.completions": ("对话补全", "chat_completions"),
+    "chat": ("对话补全", "chat_completions"),
+    "response": ("响应接口", "responses"),
+    "responses": ("响应接口", "responses"),
+    "systemone": ("System One", None),
 }
 
-UNKNOWN_ENDPOINT = ("Chat completion", "chat_completions")
+UNKNOWN_ENDPOINT = ("对话补全", "chat_completions")
 
 # Endpoints verified to produce a usable chat reply end-to-end, 2026-09-24:
 #   chat.completion -> OK
@@ -148,10 +148,10 @@ def rate_hint_label(model: dict[str, Any] | None) -> str:
 # match. Pairs are WCAG-AA verified for both themes (soft tint + dark or
 # pastel text, research palette shared with the public site and console).
 _TIER_WORDS = {
-    "high": "High",
-    "medium": "Medium",
-    "low": "Low",
-    "minimal": "Minimal",
+    "high": "高",
+    "medium": "中",
+    "low": "低",
+    "minimal": "极低",
 }
 
 RATE_TIER_STYLE: dict[str, tuple[str, str, str, str]] = {
@@ -190,20 +190,21 @@ def model_label(model: dict[str, Any]) -> str:
     if not model:
         return ""
     model_id = str(model.get("id") or "")
-    return "Auto" if is_auto(model) else model_id
+    return "自动 (Auto)" if is_auto(model) else model_id
 
 
 def status_label(status: object) -> str:
-    """Gateway status word -> user-facing label.
-
-    The gateway vocabulary is active|untested|slow|failed; `untested` means
-    tried-and-capped, which the owner says to call "rate limited" — never the
-    raw wire word, and never "degraded".
-    """
+    """Gateway status word -> user-facing label."""
     word = str(status or "").strip().lower()
     if not word:
-        return "unavailable"
-    return "rate limited" if word == "untested" else word
+        return "不可用"
+    labels = {
+        "active": "可用",
+        "untested": "限流中",
+        "slow": "较慢",
+        "failed": "失败",
+    }
+    return labels.get(word, word)
 
 
 def _rank_alternatives(model_id: str, catalog: list[dict[str, Any]]) -> list[dict[str, Any]]:

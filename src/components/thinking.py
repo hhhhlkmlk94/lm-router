@@ -64,7 +64,7 @@ def ThinkingBlock(
                     color=theme.PRIMARY if streaming else theme.dim(is_dark),
                 ),
                 ft.Text(
-                    "Thinking…" if streaming else "Reasoning",
+                    "思考中…" if streaming else "推理过程",
                     size=tokens.FONT_XS,
                     weight=ft.FontWeight.W_600,
                     color=theme.dim(is_dark),

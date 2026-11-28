@@ -7,7 +7,7 @@ import flet as ft
 from core import constants, theme, tokens
 from core.logging import LOG
 
-_RELEASE_NOTES_FALLBACK = "See the GitHub releases page for the change log."
+_RELEASE_NOTES_FALLBACK = "请前往 GitHub Releases 页面查看更新日志。"
 
 
 def build_update_dialog(
@@ -30,18 +30,11 @@ def build_update_dialog(
         page.run_task(url_launcher.launch_url, url)
 
     def _open_download(_: object) -> None:
-        # The feed owns the download links (same as Sherlock/KTV/CollabShell):
-        # a repointed URL is a version.json edit, not a rebuild. Constants
-        # stay as the offline fallback.
         data = update_data or {}
-        play_url = data.get("playstore_url") or constants.PLAYSTORE_URL
         github_url = data.get("github_url") or constants.GITHUB_RELEASE_URL
-        url = play_url if page.platform and page.platform.is_mobile() and play_url else github_url
-        _launch(url)
+        _launch(github_url)
 
     def _close(_: object) -> None:
-        # The caller's handler owns pop + state clear (it dismisses the
-        # header's sticky "Update: X" chip, which pop alone never touched).
         if on_close is not None:
             on_close()
         else:
@@ -49,12 +42,12 @@ def build_update_dialog(
 
     actions = [
         ft.FilledButton(
-            "Download update" if is_update else "View on GitHub",
+            "下载更新" if is_update else "在 GitHub 查看",
             on_click=_open_download,
         ),
     ]
     if not is_mandatory:
-        actions.append(ft.TextButton("Close", on_click=_close))
+        actions.append(ft.TextButton("关闭", on_click=_close))
 
     return ft.AlertDialog(
         modal=is_mandatory,
